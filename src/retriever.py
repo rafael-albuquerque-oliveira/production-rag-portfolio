@@ -1,53 +1,64 @@
 from typing import List, Dict, Any
 from qdrant_client import QdrantClient
+from qdrant_client.http import models
 from sentence_transformers import CrossEncoder
+from fastembed import TextEmbedding, SparseTextEmbedding
 from src.config import settings
 
 
 class HybridRetriever:
     def __init__(self, qdrant_client: QdrantClient):
-        # We receive the client via dependency injection
         self.client = qdrant_client
         self.collection_name = settings.COLLECTION_NAME
 
-        print("Loading Reranker model (this might take a few seconds on first run)...")
-        # The Cross-Encoder evaluates query-document pairs and scores them
+        print("Loading Retriever Models explicitly...")
+        self.dense_model = TextEmbedding(model_name=settings.DENSE_MODEL)
+        self.sparse_model = SparseTextEmbedding(model_name=settings.SPARSE_MODEL)
         self.reranker = CrossEncoder(settings.RERANKER_MODEL, max_length=512)
 
     def retrieve(
         self, query: str, initial_top_k: int = 10, final_top_k: int = 3
     ) -> List[Dict[str, Any]]:
-        """
-        Executes a hybrid search in Qdrant, then re-ranks the results using a Cross-Encoder.
-        """
-        print(f"Executing hybrid search for: '{query}'")
+        print(f"Executing explicit hybrid search for: '{query}'")
 
-        # 1. Hybrid Search (Dense + Sparse)
-        # We fetch more documents than we need (initial_top_k) for the reranker to evaluate
-        search_results = self.client.query(
-            collection_name=self.collection_name, query_text=query, limit=initial_top_k
+        # 1. Generate Query Embeddings explicitly
+        query_dense = list(self.dense_model.embed([query]))[0].tolist()
+        query_sparse_gen = list(self.sparse_model.embed([query]))[0]
+        query_sparse = models.SparseVector(
+            indices=query_sparse_gen.indices.tolist(),
+            values=query_sparse_gen.values.tolist(),
         )
+
+        # 2. Advanced Hybrid Search using Reciprocal Rank Fusion (RRF)
+        prefetch = [
+            models.Prefetch(query=query_dense, using="dense", limit=initial_top_k),
+            models.Prefetch(query=query_sparse, using="sparse", limit=initial_top_k),
+        ]
+
+        search_results = self.client.query_points(
+            collection_name=self.collection_name,
+            prefetch=prefetch,
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            limit=initial_top_k,
+        ).points
 
         if not search_results:
             return []
 
-        # Extract text and metadata from the Qdrant results
-        docs = [hit.document for hit in search_results]
-        metadatas = [hit.metadata for hit in search_results]
+        # 3. Extract payload for Reranking
+        docs = [hit.payload["text"] for hit in search_results]
+        metadatas = [
+            {k: v for k, v in hit.payload.items() if k != "text"}
+            for hit in search_results
+        ]
 
-        # 2. Prepare pairs for the Cross-Encoder
-        # Format required by sentence-transformers: [ [query, doc1], [query, doc2], ... ]
+        # 4. Cross-Encoder Reranking
         cross_input = [[query, doc] for doc in docs]
-
-        # 3. Reranking
-        # This gives a highly accurate relevance score between the query and each document
         cross_scores = self.reranker.predict(cross_input)
 
-        # 4. Sort by the new scores and select the best ones
         scored_docs = list(zip(cross_scores, docs, metadatas))
         scored_docs.sort(key=lambda x: x[0], reverse=True)
 
-        # 5. Format the output and inject a 'citation_id' for grounding
         final_results = []
         for i, (score, doc, meta) in enumerate(scored_docs[:final_top_k]):
             final_results.append(

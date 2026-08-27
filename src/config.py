@@ -1,7 +1,10 @@
 import os
 from dotenv import load_dotenv
 
-# Load environment variables from .env file
+# Desativa o aviso de paralelismo do tokenizers no macOS/Linux
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
+# Carrega as variáveis de ambiente
 load_dotenv()
 
 
@@ -18,7 +21,9 @@ class Settings:
     DENSE_MODEL = "BAAI/bge-small-en-v1.5"
     SPARSE_MODEL = "Qdrant/bm25"
     RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-    LLM_MODEL = "llama3-8b-8192"  # Groq's fast Llama 3 model
+
+    # ATUALIZADO: Usando o Qwen 27B, listado ativamente na sua conta
+    LLM_MODEL = "qwen/qwen3.8-27b"
 
 
 settings = Settings()
