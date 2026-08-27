@@ -1,0 +1,19 @@
+# Environments
+.env
+.venv/
+env/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Jupyter Notebooks
+.ipynb_checkpoints
+
+# Data & Vectors (We don't commit large datasets or local databases)
+data/*
+!data/.keep
+qdrant_storage/
