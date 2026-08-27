@@ -5,7 +5,7 @@ from src.config import settings
 
 
 class DocumentIndexer:
-    def __init__(self):
+    def __init__(self, qdrant_client: QdrantClient):
         # Initializing local Qdrant in-memory for the portfolio
         # In production, this would be a URL and API Key pointing to a server
         self.client = QdrantClient(":memory:")
