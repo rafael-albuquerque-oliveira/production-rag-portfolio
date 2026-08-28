@@ -1,3 +1,4 @@
+from langfuse.decorators import observe
 from typing import List, Dict, Any
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
@@ -16,6 +17,7 @@ class HybridRetriever:
         self.sparse_model = SparseTextEmbedding(model_name=settings.SPARSE_MODEL)
         self.reranker = CrossEncoder(settings.RERANKER_MODEL, max_length=512)
 
+    @observe(name="Retrieval_and_Reranking")
     def retrieve(
         self, query: str, initial_top_k: int = 10, final_top_k: int = 3
     ) -> List[Dict[str, Any]]:
